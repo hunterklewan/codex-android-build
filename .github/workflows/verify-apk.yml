@@ -1,0 +1,40 @@
+name: verify-apk
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download latest release APK
+        run: |
+          set -e
+          URL=$(curl -sSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" \
+            | python3 -c "import json,sys;d=json.load(sys.stdin);print(d['assets'][0]['browser_download_url'])")
+          echo "url=$URL"
+          curl -sSL -o app.apk "$URL"
+          ls -lh app.apk
+          sha256sum app.apk
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("app.apk")
+          bad = z.testzip()
+          print("zip test:", "OK" if bad is None else f"corrupt at {bad}")
+          names = z.namelist()
+          print("entries:", len(names))
+          print("has META-INF:", [n for n in names if n.startswith("META-INF/") and n.endswith((".RSA",".DSA",".EC",".SF"))][:5])
+          print("has v2 block:", b"APK Sig Block 42" in open("app.apk","rb").read(4_000_000))
+          PY
+
+      - name: aapt badging + signer
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/aapt dump badging app.apk | head -8 || true
+          echo "--- permissions ---"
+          $BT/aapt dump permissions app.apk | head -15 || true
+          echo "--- signatures ---"
+          $BT/apksigner verify --verbose --print-certs app.apk 2>&1 | head -20 || true
+          echo "--- zipalign ---"
+          $BT/zipalign -c -v 4 app.apk >/dev/null 2>&1 && echo "zipalign OK" || echo "zipalign BAD"
