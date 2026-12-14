@@ -71,6 +71,22 @@ jobs:
         if: always()
         run: ls -lh src/dist/ || true
 
+      - name: Publish to GitHub Release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          APK="$(ls src/dist/*.apk 2>/dev/null | head -1 || true)"
+          [ -n "$APK" ] || { echo "no apk to publish"; exit 0; }
+          TAG="build-$(date +%Y%m%d-%H%M)-${GITHUB_SHA::7}"
+          gh release create "$TAG" "$APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "codex-android ${{ inputs.cli_version }} ($TAG)" \
+            --notes "codex CLI ${{ inputs.cli_version }} (was 0.173.0), musl resolv patched for Android. Built from upstream \`${{ inputs.upstream_ref }}\`." \
+            --latest
+          echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
