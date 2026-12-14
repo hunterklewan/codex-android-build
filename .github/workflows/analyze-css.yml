@@ -16,57 +16,11 @@ jobs:
           set -e
           cd src && cat core/webview-bundle.pak.part-* > /tmp/wv.pak
           python3 -m pip install --quiet brotli || true
-      - name: Print design tokens + class map
-        run: |
-          python3 - <<'PY'
-          import json, os, re, zlib, gzip, collections
-          try:
-              import brotli
-          except Exception:
-              brotli = None
-          idx = json.load(open("src/core/host/webview-index.json"))
-          pak = open("/tmp/wv.pak", "rb").read()
+      - name: Analyze (tokens, classes, palette) + save top CSS
+        run: python3 tools/analyze_css.py src cssout
 
-          def decode(b):
-              for fn in (zlib.decompress, lambda x: zlib.decompress(x, -15), gzip.decompress):
-                  try:
-                      return fn(b)
-                  except Exception:
-                      pass
-              if brotli:
-                  try:
-                      return brotli.decompress(b)
-                  except Exception:
-                      pass
-              return None
-
-          css_files = []
-          for path, (off, size, flag, mime, rawlen) in idx.items():
-              if mime and "text/css" in mime and size < 3_000_000:
-                  blob = pak[off:off+size]
-                  data = decode(blob) if flag else blob
-                  if data:
-                      css_files.append((path, data.decode("utf-8", "replace")))
-          css_files.sort(key=lambda t: -len(t[1]))
-          print("css files:", len(css_files), "| sizes:", [len(c) for _, c in css_files[:5]])
-
-          css = "\n".join(c for _, c in css_files[:4])
-          vars_ = collections.OrderedDict()
-          for m in re.finditer(r"--([a-z0-9-]+)\s*:\s*([^;{}]+);", css):
-              k, v = m.group(1), m.group(2).strip()
-              vars_.setdefault(k, collections.Counter())[v] += 1
-          print(f"\n=== CSS custom properties: {len(vars_)} ===")
-          for k, vals in list(vars_.items())[:160]:
-              v, n = vals.most_common(1)[0]
-              print(f"  --{k}: {v}   (x{n})")
-
-          print("\n=== top class tokens ===")
-          cls = collections.Counter(re.findall(r"\.((?:chat|composer|sidebar|message|thread|panel|btn|input|code|tool|diff|header|footer|tab|menu|dialog|markdown|workspace)[\w-]{1,40})", css))
-          for k, n in cls.most_common(60):
-              print(f"  .{k}  x{n}")
-
-          print("\n=== color literals (top 24) ===")
-          cols = collections.Counter(re.findall(r"#(?:[0-9a-fA-F]{3,8})\b", css))
-          for k, n in cols.most_common(24):
-              print(f"  {k} x{n}")
-          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-css
+          path: cssout
+          retention-days: 3
