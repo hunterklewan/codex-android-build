@@ -78,6 +78,16 @@ def main():
         wanted["codex"] = f.read()
     print(f"  resolv-patched codex: {len(wanted['codex'])} bytes")
 
+    # codex-code-mode-host ships the same static-musl resolver
+    hostbin = "/tmp/codex-code-mode-host"
+    with open(hostbin, "wb") as f:
+        f.write(wanted["codex-code-mode-host"])
+    os.chmod(hostbin, 0o755)
+    subprocess.run([sys.executable, tool, hostbin], check=True)
+    with open(hostbin, "rb") as f:
+        wanted["codex-code-mode-host"] = f.read()
+    print(f"  resolv-patched host: {len(wanted['codex-code-mode-host'])} bytes")
+
     out = os.path.join(core, "codex-core.tar.gz.new")
     replaced = []
     with tarfile.open(tgz, "r:gz") as tf, tarfile.open(out, "w:gz") as of:
