@@ -20,6 +20,10 @@ on:
         description: patch model ids in extension.js (6.1 -> 6.3)
         type: boolean
         default: false
+      thai_thinking:
+        description: seed AGENTS.md rules - answer and think in Thai
+        type: boolean
+        default: true
 
 jobs:
   build:
@@ -55,6 +59,10 @@ jobs:
       - name: Bump bundled codex CLI
         if: ${{ inputs.bump_cli }}
         run: python3 patch_cli.py src "${{ inputs.cli_version }}"
+
+      - name: Thai output + thinking rules
+        if: ${{ inputs.thai_thinking }}
+        run: python3 patch_thai.py src
 
       - name: Patch model ids
         if: ${{ inputs.patch_models }}
