@@ -91,13 +91,16 @@ jobs:
         run: ls -lh src/dist/ || true
 
       - name: Re-sign with the stable project key
-        if: ${{ secrets.KEYSTORE_B64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -e
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "no KEYSTORE_B64 secret -> keeping the build's own signature"
+            exit 0
+          fi
           printf '%s' "$KEYSTORE_B64" | base64 -d > ks.jks
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           for APK in src/dist/*.apk; do
