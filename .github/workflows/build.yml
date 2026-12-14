@@ -1,0 +1,76 @@
+name: build-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: upstream branch/tag
+        default: main
+      bump_cli:
+        description: replace bundled codex CLI with newer npm build
+        type: boolean
+        default: true
+      cli_version:
+        description: codex CLI version (npm @openai/codex)
+        default: "0.177.4"
+      patch_models:
+        description: patch model ids in extension.js (6.1 -> 6.3)
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Android build tools on PATH
+        run: |
+          set -e
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$BT" ] || [ ! -x "$BT/aapt" ]; then
+            echo "installing build-tools 34.0.0"
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;34.0.0" >/dev/null 2>&1 || true
+            BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          fi
+          echo "$BT" >> "$GITHUB_PATH"
+          echo "using $BT"
+          "$BT/aapt" version || true
+          java -version 2>&1 | head -1
+          python3 --version
+
+      - name: Clone upstream
+        run: git clone --depth 1 --branch "${{ inputs.upstream_ref }}" https://github.com/Yhoanes/codex-android.git src
+
+      - name: Bump bundled codex CLI
+        if: ${{ inputs.bump_cli }}
+        run: python3 patch_cli.py src "${{ inputs.cli_version }}"
+
+      - name: Patch model ids
+        if: ${{ inputs.patch_models }}
+        run: python3 patch_models.py src
+
+      - name: Build APK
+        run: |
+          set -o pipefail
+          cd src
+          bash build.sh 2>&1 | tee ../build.log
+
+      - name: Show build log tail on failure
+        if: failure()
+        run: tail -60 build.log || true
+
+      - name: List output
+        if: always()
+        run: ls -lh src/dist/ || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codex-apk-${{ inputs.cli_version }}
+          path: |
+            src/dist/*.apk
+            build.log
+          if-no-files-found: warn
+          retention-days: 7
