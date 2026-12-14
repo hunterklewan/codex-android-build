@@ -1,0 +1,74 @@
+name: recon-models
+
+on:
+  workflow_dispatch:
+    inputs:
+      cli_version:
+        description: codex CLI version
+        default: "0.177.4"
+
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone upstream
+        run: git clone --depth 1 https://github.com/Yhoanes/codex-android.git src
+
+      - name: Inspect codex CLI model strings
+        run: |
+          set -e
+          curl -sSL -o /tmp/arm.tgz "https://registry.npmjs.org/@openai/codex/-/codex-${{ inputs.cli_version }}-linux-arm64.tgz"
+          mkdir -p /tmp/arm && tar xzf /tmp/arm.tgz -C /tmp/arm
+          BIN=/tmp/arm/package/vendor/aarch64-unknown-linux-musl/bin/codex
+          ls -l "$BIN"
+          echo "--- versions/help ---"
+          (chmod +x "$BIN" && timeout 60 "$BIN" --version; timeout 60 "$BIN" --help | head -40) || true
+          echo "--- model-like strings in CLI ---"
+          strings -n 4 "$BIN" | grep -aoE "gpt-6\.[0-9][a-z0-9.\-]*" | sort | uniq -c | sort -rn | head -20
+          echo "--- other model ids ---"
+          strings -n 4 "$BIN" | grep -aoE "\bgpt-[0-9][a-z0-9.\-]{2,24}\b" | sort | uniq -c | sort -rn | head -30
+          echo "--- model list rpc / prompts ---"
+          strings -n 6 "$BIN" | grep -aiE "model/list|listModels|default_model|model_slug|astra|luna|terra|sol" | sort -u | head -30
+
+      - name: Inspect webview bundle pak
+        run: |
+          set -e
+          cd src
+          for f in core/webview-bundle.pak core/codex-core.tar.gz; do
+            [ -f "$f" ] || { echo "$f missing, reassembling"; cat "$f".part-* > "$f"; }
+          done
+          ls -l core/webview-bundle.pak core/codex-core.tar.gz
+          python3 - <<'PY'
+          import gzip, io, re, struct, zipfile, os
+          p = "core/webview-bundle.pak"
+          data = open(p, "rb").read(4096)
+          print("head:", data[:64])
+          print("hex:", data[:32].hex())
+          raw = open(p, "rb").read()
+          for label, blob in (("raw", raw),):
+              ids = sorted(set(re.findall(rb"gpt-6\.[0-9][a-z0-9.\-]{0,12}", blob)))
+              print(label, "gpt-6 ids:", [x.decode() for x in ids][:20])
+          # try brotli/gzip members
+          try:
+              import brotli  # not installed by default
+          except Exception:
+              brotli = None
+          print("brotli module:", bool(brotli))
+          # look for gzip magic inside
+          positions = [m.start() for m in re.finditer(rb"\x1f\x8b\x08", raw)][:5]
+          print("gzip members at:", positions)
+          for pos in positions[:3]:
+              try:
+                  d = gzip.GzipFile(fileobj=io.BytesIO(raw[pos:])).read(4_000_000)
+                  ids = sorted(set(re.findall(rb"gpt-6\.[0-9][a-z0-9.\-]{0,12}", d)))
+                  print("  gz@", pos, "ids:", [x.decode() for x in ids][:15])
+              except Exception as e:
+                  print("  gz@", pos, "err", e)
+          PY
+
+      - name: Extension.js model ids
+        run: |
+          grep -aoE "gpt-[0-9][a-z0-9.\-]{2,24}" src/core/host/extension.js | sort | uniq -c | sort -rn | head -25
