@@ -90,6 +90,26 @@ jobs:
         if: always()
         run: ls -lh src/dist/ || true
 
+      - name: Re-sign with the stable project key
+        if: ${{ secrets.KEYSTORE_B64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -e
+          printf '%s' "$KEYSTORE_B64" | base64 -d > ks.jks
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for APK in src/dist/*.apk; do
+            "$BT/zipalign" -p -f 4 "$APK" /tmp/aligned.apk
+            "$BT/apksigner" sign --ks ks.jks --ks-pass "pass:$KEYSTORE_PASS" \
+              --key-pass "pass:$KEYSTORE_PASS" --ks-key-alias "$KEY_ALIAS" \
+              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+              --out /tmp/signed.apk /tmp/aligned.apk
+            "$BT/apksigner" verify --print-certs /tmp/signed.apk | head -3
+            mv -f /tmp/signed.apk "$APK"
+          done
+
       - name: Publish to GitHub Release
         if: always()
         env:

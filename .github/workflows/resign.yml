@@ -28,11 +28,11 @@ jobs:
         run: |
           set -e
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          keytool -genkeypair -v -keystore ks.jks -storepass codexandroid -keypass codexandroid \
-            -alias codex -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Codex Android Build,O=hunterklewan" >/dev/null 2>&1
+          printf '%s' "${{ secrets.KEYSTORE_B64 }}" | base64 -d > ks.jks
+          test -s ks.jks
           "$BT/zipalign" -p -f 4 in.apk aligned.apk
-          "$BT/apksigner" sign --ks ks.jks --ks-pass pass:codexandroid --key-pass pass:codexandroid \
+          "$BT/apksigner" sign --ks ks.jks --ks-pass "pass:${{ secrets.KEYSTORE_PASS }}" \
+            --key-pass "pass:${{ secrets.KEYSTORE_PASS }}" --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
             --out Codex-android-signed.apk aligned.apk
           "$BT/apksigner" verify --verbose --print-certs Codex-android-signed.apk | head -12
