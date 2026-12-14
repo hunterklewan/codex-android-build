@@ -72,7 +72,7 @@ def main():
     with open(tmpbin, "wb") as f:
         f.write(wanted["codex"])
     os.chmod(tmpbin, 0o755)
-    tool = os.path.join(src, "build/tools/patch_musl_resolv.py")
+    tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "patch_musl_resolv_all.py")
     subprocess.run([sys.executable, tool, tmpbin], check=True)
     with open(tmpbin, "rb") as f:
         wanted["codex"] = f.read()
