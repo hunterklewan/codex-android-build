@@ -24,6 +24,10 @@ on:
         description: seed AGENTS.md rules - answer and think in Thai
         type: boolean
         default: true
+      christmas_theme:
+        description: inject 2D Christmas theme (snow, garland, hats) into the WebView
+        type: boolean
+        default: true
 
 jobs:
   build:
@@ -60,6 +64,10 @@ jobs:
         if: ${{ inputs.bump_cli }}
         run: python3 patch_cli.py src "${{ inputs.cli_version }}"
 
+      - name: Christmas theme (2D snow + garland + hats)
+        if: ${{ inputs.christmas_theme }}
+        run: python3 patch_christmas.py src
+
       - name: Thai output + thinking rules
         if: ${{ inputs.thai_thinking }}
         run: python3 patch_thai.py src
@@ -94,7 +102,7 @@ jobs:
           gh release create "$TAG" "$APK" \
             --repo "$GITHUB_REPOSITORY" \
             --title "codex-android ${{ inputs.cli_version }} ($TAG)" \
-            --notes "codex CLI ${{ inputs.cli_version }} (was 0.173.0), musl resolv patched for Android. Built from upstream \`${{ inputs.upstream_ref }}\`." \
+            --notes "codex CLI ${{ inputs.cli_version }} (was 0.173.0), musl resolv patched for Android; Thai thinking rules; Christmas theme. Built from upstream \`${{ inputs.upstream_ref }}\`." \
             --latest
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
