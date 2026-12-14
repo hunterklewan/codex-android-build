@@ -1,0 +1,33 @@
+name: gen-key
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Generate stable signing keystore (once)
+        run: |
+          set -e
+          keytool -genkeypair -v -keystore ks.jks -storepass codexandroid -keypass codexandroid \
+            -alias codex -keyalg RSA -keysize 4096 -validity 20000 \
+            -dname "CN=Codex Android Personal Build,O=hunterklewan" >/dev/null 2>&1
+          base64 -w0 ks.jks > keystore.b64
+          sha256sum ks.jks | tee ks.jks.sha256
+          ls -l ks.jks keystore.b64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codex-keystore
+          path: |
+            ks.jks
+            keystore.b64
+            ks.jks.sha256
+          retention-days: 1
