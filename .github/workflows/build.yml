@@ -24,6 +24,10 @@ on:
         description: seed AGENTS.md rules - answer and think in Thai
         type: boolean
         default: true
+      godot_bridge:
+        description: teach the agent to run Godot through the Termux bridge + no-junk rules
+        type: boolean
+        default: true
       christmas_theme:
         description: inject 2D Christmas theme (snow, garland, hats) into the WebView
         type: boolean
@@ -67,6 +71,10 @@ jobs:
       - name: Christmas theme (2D snow + garland + hats)
         if: ${{ inputs.christmas_theme }}
         run: python3 patch_christmas.py src
+
+      - name: Godot bridge + junk rules
+        if: ${{ inputs.godot_bridge }}
+        run: python3 patch_bridge.py src
 
       - name: Thai output + thinking rules
         if: ${{ inputs.thai_thinking }}
