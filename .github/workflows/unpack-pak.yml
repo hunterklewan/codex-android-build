@@ -1,0 +1,104 @@
+name: unpack-pak
+
+on:
+  workflow_dispatch:
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone upstream
+        run: git clone --depth 1 https://github.com/Yhoanes/codex-android.git src
+
+      - name: Reassemble webview-bundle.pak
+        run: |
+          set -e
+          cd src
+          cat core/webview-bundle.pak.part-* > /tmp/wv.pak
+          ls -l /tmp/wv.pak
+          sha256sum /tmp/wv.pak
+          cat core/webview-bundle.pak.sha256
+
+      - name: Install brotli
+        run: python3 -m pip install --quiet brotli || echo "brotli unavailable"
+
+      - name: Extract CSS/JS/HTML via webview-index.json
+        run: |
+          set -e
+          mkdir -p out
+          python3 - <<'PY'
+          import json, os, zlib, gzip, io
+          try:
+              import brotli
+          except Exception:
+              brotli = None
+          idx = json.load(open("src/core/host/webview-index.json"))
+          pak = open("/tmp/wv.pak", "rb").read()
+          print("pak bytes:", len(pak), "entries:", len(idx), "brotli:", bool(brotli))
+
+          def decode(blob):
+              for name, fn in (
+                  ("zlib", lambda b: zlib.decompress(b)),
+                  ("raw-deflate", lambda b: zlib.decompress(b, -15)),
+                  ("gzip", lambda b: gzip.decompress(b)),
+              ):
+                  try:
+                      return name, fn(blob)
+                  except Exception:
+                      pass
+              if brotli:
+                  try:
+                      return "brotli", brotli.decompress(blob)
+                  except Exception:
+                      pass
+              return None, None
+
+          want = []
+          for path, meta in idx.items():
+              off, size, flag, mime, rawlen = meta[0], meta[1], meta[2], meta[3], meta[4]
+              if mime and any(k in mime for k in ("text/css", "javascript", "text/html", "application/json")):
+                  if size < 3_000_000:
+                      want.append((path, off, size, flag, mime, rawlen))
+          want.sort(key=lambda t: -t[2])
+          print("candidate text assets:", len(want))
+          for w in want[:12]:
+              print("  ", w[0], w[2], w[4])
+
+          coders = {}
+          saved = []
+          for path, off, size, flag, mime, rawlen in want:
+              blob = pak[off:off + size]
+              data = blob
+              if flag:
+                  coder, data = decode(blob)
+                  if data is None:
+                      continue
+                  coders[coder] = coders.get(coder, 0) + 1
+              safe = path.replace("/", "__")
+              with open(os.path.join("out", safe), "wb") as f:
+                  f.write(data)
+              saved.append((path, len(data), mime))
+          print("saved:", len(saved), "coders:", coders)
+          for p, n, m in sorted(saved, key=lambda t: -t[1])[:20]:
+              print(f"   {n:>9}  {m:<32} {p}")
+
+          # quick look at the biggest css
+          css = [s for s in saved if "css" in (s[2] or "")]
+          css.sort(key=lambda t: -t[1])
+          if css:
+              p = css[0][0].replace("/", "__")
+              txt = open(os.path.join("out", p), encoding="utf-8", errors="replace").read()
+              print("=== biggest css:", css[0][0], len(txt))
+              print(txt[:1500])
+          PY
+          ls -la out | head -15
+          du -sh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webview-text-assets
+          path: out
+          retention-days: 3
