@@ -9,6 +9,7 @@ import hashlib
 import io
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import urllib.request
@@ -65,6 +66,17 @@ def main():
         if need not in wanted:
             die(f"{need} not found inside npm package {ver}")
         print(f"  new {need}: {len(wanted[need])} bytes")
+
+    # Android has no /etc/resolv.conf -> apply the repo's musl DNS path patch
+    tmpbin = "/tmp/codex.elf"
+    with open(tmpbin, "wb") as f:
+        f.write(wanted["codex"])
+    os.chmod(tmpbin, 0o755)
+    tool = os.path.join(src, "build/tools/patch_musl_resolv.py")
+    subprocess.run([sys.executable, tool, tmpbin], check=True)
+    with open(tmpbin, "rb") as f:
+        wanted["codex"] = f.read()
+    print(f"  resolv-patched codex: {len(wanted['codex'])} bytes")
 
     out = os.path.join(core, "codex-core.tar.gz.new")
     replaced = []
