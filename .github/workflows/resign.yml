@@ -1,0 +1,51 @@
+name: resign-apk
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+
+jobs:
+  resign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download latest release APK
+        run: |
+          set -e
+          URL=$(curl -sSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" \
+            | python3 -c "import json,sys;d=json.load(sys.stdin);print(d['assets'][0]['browser_download_url'])")
+          curl -sSL -o in.apk "$URL"
+          ls -lh in.apk
+
+      - name: Re-sign with v1 + v2 + v3
+        run: |
+          set -e
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -v -keystore ks.jks -storepass codexandroid -keypass codexandroid \
+            -alias codex -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Codex Android Build,O=hunterklewan" >/dev/null 2>&1
+          "$BT/zipalign" -p -f 4 in.apk aligned.apk
+          "$BT/apksigner" sign --ks ks.jks --ks-pass pass:codexandroid --key-pass pass:codexandroid \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out Codex-android-signed.apk aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs Codex-android-signed.apk | head -12
+          ls -lh Codex-android-signed.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="resign-$(date +%Y%m%d-%H%M)"
+          gh release create "$TAG" Codex-android-signed.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Codex for Android — เซ็นใหม่ v1+v2+v3 ($TAG)" \
+            --notes "APK เดียวกับ build ก่อนหน้า แต่เซ็นใหม่ด้วย v1+v2+v3 ครบ (ของเดิมมีแค่ v3 ทำให้บางเครื่องติดตั้งไม่ผ่าน). ต้องถอนตัวเดิมของ Yhoanes ก่อน เพราะคีย์ต่างกัน" \
+            --latest
